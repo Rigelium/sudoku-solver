@@ -1,0 +1,340 @@
+<html>
+<head>
+    <title>Sudoku</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: 'Source Sans 3';
+        }
+
+        .button {
+            background-color: #F44174;
+            color: black;
+            padding: 5px;
+            border-radius: 5px;
+            font-weight: bold;
+            user-select: none;
+            display: flex;
+            justify-content: center;
+        }
+
+        .stepdiv {
+            padding: 2px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Sudoku solver</h1>
+    <div style="display: flex; flex-direction: column; gap: 5px;">
+        <a>Please enter the input matrix.</a>
+        <textarea id="input1" style="height: 9rem; resize: none;"></textarea>
+        <div class="button" onclick="solve()">
+            <a>Find solution</a>
+        </div>
+        <h3>Below you can find examples of such matrices. Keep in mind, empty tiles are represented by 0.</h3>
+        <div id="example-container" style="display: flex; gap: 10px;"></div>
+        <h3>The solution will be displayed below.</h3>
+        <div id="step-container" style="overflow-y: scroll; height: 400px;"></div>
+
+    </div>
+
+    <script>
+        const input = document.getElementById("input1");
+        const examples = ["004300001\n007091240\n190040800\n709200506\n002050030\n000076912\n405080000\n270000158\n000625370", "224300001\n007091240\n190040800\n709200506\n002050030\n000076912\n405080000\n270000158\n000625370"];
+        let matrix = [];
+        let ogMatrix = [];
+        let lockedRows = [];
+        let lockedColumns = [];
+        let lockedSquares = [];
+        let poss = [];
+        let step, prevStep = 0;
+        let prevMatrix;
+        window.onload = dispExamples();
+
+        function dispExamples() {
+            const exampleContainer = document.getElementById("example-container");
+            examplesHTML = '';
+            for (let i = 0; i < examples.length; i++) {
+                examplesHTML += `
+                <div style="display: flex; flex-direction: column;">
+                    <pre>${examples[i]}</pre>
+                    <div class="button" onclick="pasteExample(${i}); solve()">Try it</div>
+                </div>`
+            }
+            exampleContainer.innerHTML = examplesHTML;
+        }
+        function pasteExample(i) {
+            input.value = examples[i];
+        }
+        function solve() {
+            // Clears the previous solution
+            document.getElementById("step-container").innerHTML = ""; 
+            // Turns input into a matrix
+            try {
+                
+                const inputLines = input.value.split("\n");
+                for (let i = 0; i < 9; i++) {
+                    matrix[i] = [];
+                    for (let j = 0; j < 9; j++) {
+                        matrix[i][j] = inputLines[i][j];
+                    }
+                }
+            } catch (error) {
+                console.log(error);
+                alert("Error due to invalid input, make sure the matrix dimensions are 9x9.");
+                return;
+            }
+            if (!checkValidity()) {
+                alert("This matrix is invalid or doesn't follow the rules of sudoku.");
+                return;
+            }
+            // Original matrix before changes
+            ogMatrix = structuredClone(matrix);
+            
+
+            // The actual solving algorithm
+            step = 0;
+            
+            dispStep(step, "We start with the following:", ["none"]);
+            while (true) {
+                let prevStep = step;
+                prevMatrix = structuredClone(matrix);
+
+                checkLocked();
+                checkPossibilities();
+                onePoss();
+
+                checkLocked();
+                checkPossibilities();
+                onePlace();
+
+                let noChange = false;
+                if (step == prevStep) {
+                    noChange = true;
+                    step++;
+                    dispStep(step, "No further steps could be found.", ["none"]);
+                }
+                
+                if (noChange || checkCompletion()) return;
+            }
+
+           
+        }
+
+        // Solving algorythms below
+        function checkLocked() {
+            for (let checkedNum = 1; checkedNum <= 9; checkedNum++) {
+                // Rows
+                lockedRows[checkedNum] = [];
+                for (let i = 0; i < 9; i++) {
+                    if (matrix[i].includes(checkedNum.toString())) lockedRows[checkedNum].addUnique(i);
+                }
+
+                // Columns
+                lockedColumns[checkedNum] = [];
+                for (let j = 0; j < 9; j++) {
+                    for (let i = 0; i < 9; i++) {
+                        if (matrix[i][j] == checkedNum.toString()) lockedColumns[checkedNum].addUnique(j);
+                    }
+                }
+
+                // Squares
+                lockedSquares[checkedNum] = [];
+                for (let sq = 0; sq < 9; sq++) {
+                    for (let i = sq2i(sq); i < sq2i(sq) + 3; i++) {
+                        for (let j = sq2j(sq); j < sq2j(sq) + 3; j++) {
+                            if (matrix[i][j] == checkedNum.toString()) lockedSquares[checkedNum].addUnique(sq);
+                        }
+                    }
+                }
+                
+            }
+        }
+        function checkPossibilities() {
+            poss = [];
+            for (let i = 0; i < 9; i++) {
+                poss[i] = [];
+                for (let j = 0; j < 9; j++) {
+                    poss[i][j] = [];
+                    for (let checkedNum = 1; checkedNum <= 9; checkedNum++) {
+                        if (matrix[i][j] == "0") {
+                            if (!lockedRows[checkedNum].includes(i) && !lockedColumns[checkedNum].includes(j) && !lockedSquares[checkedNum].includes(ij2sq(i, j))) {
+                                poss[i][j].addUnique(checkedNum);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        function onePoss() {
+            for (let i = 0; i < 9; i++) {
+                for (let j = 0; j < 9; j++) {
+                    if (poss[i][j].length == 1) {
+                        matrix[i][j] = poss[i][j][0].toString();
+                        step++;
+
+                        gameWon = "";
+                        if (checkCompletion()) gameWon = "Puzzle complete."
+
+
+                        dispStep(step, `At row ${i+1}, column ${j+1} only this number is possible: ${matrix[i][j]}. ${gameWon}`, ["onePoss", i, j]);
+
+
+                        //console.log(`One possibility at ${i} ${j}: ${matrix[i][j]}`);
+                    }
+                }
+            }
+        }
+        function onePlace() {
+            // in a square
+            for (let sq = 0; sq < 9; sq++) {
+                for (let checkedNum = 1; checkedNum < 9; checkedNum++) { 
+                    iFound = [];
+                    jFound = [];
+                    for (let i = sq2i(sq); i < sq2i(sq) + 3; i++) {
+                        for (let j = sq2j(sq); j < sq2j(sq) + 3; j++) {
+                            if (matrix[i][j] == 0) {
+                                if (poss[i][j].includes(checkedNum)) {
+                                    iFound.push(i);
+                                    jFound.push(j);
+                                }
+                            }
+                        }
+                    }
+                    if (iFound.length == 1 && jFound.length == 1) {
+                        iFound;
+                        jFound;
+                        //console.log(`In square nr. ${ij2sq(iFound, jFound)}: ${checkedNum} is only possible at row ${iFound+1}, column ${jFound+1}`);
+                        matrix[iFound[0]][jFound[0]] = checkedNum.toString();
+                        step++;
+
+                        gameWon = "";
+                        if (checkCompletion()) gameWon = "Puzzle complete."
+
+                        dispStep(step, `In square nr. ${ij2sq(iFound, jFound) + 1}: ${checkedNum} is only possible at row ${Number(iFound) + 1}, column ${Number(jFound) + 1}. ${gameWon}`, ["onePlace", iFound, jFound]);
+                    }
+                }
+            }
+        }
+
+        function dispStep(step, comment, info) {
+            const stepContainer = document.getElementById("step-container");
+            
+            stepDiv = document.createElement("div");
+            stepDiv.className = "stepdiv";
+            if (step % 2 == 0) stepDiv.style.backgroundColor = "#EEEEEE";
+            stepDiv.innerHTML = `
+            <h5>Step ${step}: ${comment}</h5>
+            <div style="display: flex; width: 50%;">
+                ${getSudokuHTML(info)}
+                
+            </div>
+            `;
+            stepContainer.appendChild(stepDiv);
+        }
+        function getSudokuHTML(info) {
+            //colors
+            colors = {
+                givenNumbers: "#0A0903",
+                solvedNumbers: "#F44174",
+                currentNumber: "white",
+                currentTile: "black",
+                defaultTile: "#DDDDDD",
+                HL1: "#FA7E61",
+                HL2: "#FEE1C7"
+            }
+
+            // info about "info":
+            // ["none"] - no additional stuff to display
+            // ["onePoss", iC, jC] - Highlight 1: current Number. HL2: for row and column
+            // ["onePlace", iC, jC] - HL1: curr. num. HL2: for every locked row and column
+            sudokuHTML = `<div style="display: flex; flex-direction: column; width: 100%;">`;
+            for (let i = 0; i < 9; i++) {
+                let marginBottom = "";
+                if (i == 2 || i == 5) marginBottom = "margin-bottom: 5px;";
+                sudokuHTML += `<div style="display: flex; justify-content: space-between; ${marginBottom}">`
+                for (let j = 0; j < 9; j++) {
+                    let marginRight = "";
+                    if (j == 2 || j == 5) marginRight = "margin-right: 6px;";
+                    tileNumber = matrix[i][j];
+                    let fontColor = colors.solvedNumbers;
+                    if (ogMatrix[i][j] != "0") fontColor = colors.givenNumber;
+
+                    //CHOOSING TILE COLOR
+                    tileColor = colors.defaultTile;
+                    if (info[0] == "onePoss") {
+                        if (i == info[1] || j == info[2]) {
+                            tileColor = colors.HL2;
+                        }
+                        if (i == info[1] && j == info[2]) {
+                            tileColor = colors.currentTile;
+                            fontColor = colors.currentNumber;
+                        }
+                    }
+
+                    if (info[0] == "onePlace") {
+                        currentNumber = matrix[info[1]][info[2]];
+                        if (lockedRows[currentNumber].includes(i) || lockedColumns[currentNumber].includes(j)) {
+                            tileColor = colors.HL2;
+                        }
+                        if (prevMatrix[i][j] == currentNumber) {
+                            tileColor = colors.HL1;
+                        }
+                        if (i == info[1] && j == info[2]) {
+                            tileColor = colors.currentTile;
+                            fontColor = colors.currentNumber;
+                        }
+                    }
+
+
+                    if (tileNumber == "0") tileNumber = " ";
+                    sudokuHTML += `
+                    <div style="background-color: ${tileColor}; margin: 2px; ${marginRight} aspect-ratio: 1 / 1; flex: 1; display: flex; justify-content: center; align-items: center;">
+                        <a style="color: ${fontColor};">${tileNumber}</a>
+                    </div>`;
+                }
+                sudokuHTML += `</div>`;
+            }
+            sudokuHTML += `</div>`;
+            return sudokuHTML;
+        }
+        function checkValidity() {
+            let valid = true;
+            for (let i = 1; i <= 9; i++) {
+                
+                //check each row
+                for (let row = 0; row < 9; row++) {
+                    if (matrix[row].filter(item => item === (i).toString()).length >= 2) { valid = false; }
+                }
+                //check each column
+                //check each square
+            }
+            return valid;
+        } // Finish this function later.
+        function checkCompletion() {
+            let gameComplete = true;
+            for (let i = 0; i < 9; i++) {
+                if (matrix[i].includes('0')) gameComplete = false;
+            }
+            return gameComplete;
+        }
+
+        // Misc functions 
+        function ij2sq(i, j) {
+            return (Math.floor(i / 3)) * 3 + Math.floor(j / 3);
+        }
+        function sq2i(sq) {
+            return Math.trunc(sq / 3) * 3;
+        }
+        function sq2j(sq) {
+            return (sq % 3) * 3;
+        }
+        Array.prototype.addUnique = function (newElement) {
+            if (!this.includes(newElement)) {
+                this.push(newElement);
+            }
+        }
+    </script>
+</body>
+</html>
